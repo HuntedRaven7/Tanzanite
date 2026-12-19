@@ -28,7 +28,7 @@ PKGDIR=/var/cache/binpkgs
 mkdir -p "${PORTAGE_DIR}/repos.conf" \
     "${PORTAGE_DIR}/package.use" \
     "${PORTAGE_DIR}/package.env" \
-    /var/db/repos "${PKGDIR}" /var/cache/distfiles
+    /var/db/repos /var/db/repos/guru "${PKGDIR}" /var/cache/distfiles
 
 # The stage3 ships rsync but no git, so the initial Gentoo tree sync must use
 # rsync. Later stages install git from the synced tree for overlays and bootc.
@@ -74,6 +74,10 @@ for kind in package.use package.env; do
         printf 'WARNING: no %s in /config\n' "${kind}" >&2
     fi
 done
+
+# PORTAGE_BINHOST points at PKGDIR even on a cold build, so the Packages
+# index must exist before the first emerge or --getbinpkg fails to fetch it.
+emaint binhost --fix || die "cannot initialise local binhost index"
 
 # The chosen make.conf carries the container FEATURES removals
 # (-ipc-sandbox -network-sandbox -pid-sandbox) and buildpkg/binpkg-multi-instance.
