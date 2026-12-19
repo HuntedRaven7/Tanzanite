@@ -1,5 +1,10 @@
 # lld is the linker for ThinLTO; compiler-rt and libunwind replace libgcc.
 llvm-core/clang-common default-lld default-compiler-rt llvm-libunwind
+llvm-runtimes/clang-runtime default-compiler-rt default-lld llvm-libunwind
+llvm-core/clang-linker-config default-lld
+llvm-runtimes/clang-rtlib-config default-compiler-rt
+llvm-runtimes/clang-unwindlib-config default-compiler-rt llvm-libunwind
+llvm-runtimes/libunwind static-libs
 # Clang PGO needs the profiling runtime and ORC JIT runtime.
 llvm-runtimes/compiler-rt-sanitizers profile orc
 # Only needed when the image uses the ostree/bootc backend.
