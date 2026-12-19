@@ -28,6 +28,7 @@ PKGDIR=/var/cache/binpkgs
 mkdir -p "${PORTAGE_DIR}/repos.conf" \
     "${PORTAGE_DIR}/package.use" \
     "${PORTAGE_DIR}/package.env" \
+    "${PORTAGE_DIR}/env" \
     /var/db/repos /var/db/repos/guru "${PKGDIR}" /var/cache/distfiles
 
 # The stage3 ships rsync but no git, so the initial Gentoo tree sync must use
@@ -67,7 +68,7 @@ install -m 0644 "${make_conf}" "${PORTAGE_DIR}/make.conf"
 
 # /config/package.use and /config/package.env are directories; accept a plain
 # file too so older config snapshots still work.
-for kind in package.use package.env; do
+for kind in package.use package.env env; do
     src="/config/${kind}"
     if [ -d "${src}" ]; then
         cp -a "${src}"/. "${PORTAGE_DIR}/${kind}"/

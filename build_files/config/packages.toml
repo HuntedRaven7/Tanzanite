@@ -11,7 +11,7 @@ packages = [
     "sys-apps/iproute2",
     "net-misc/curl",
     "dev-vcs/git",
-    "sys-devel/make",
+    "dev-build/make",
 ]
 
 # build/scripts/10-toolchain.sh - Clang stack selected by TOOLCHAIN=clang.
@@ -59,7 +59,7 @@ packages = [
     "sys-kernel/dracut",
     "sys-kernel/gentoo-kernel-bin",
     "dev-vcs/git",
-    "sys-devel/make",
+    "dev-build/make",
     "dev-lang/rust-bin",
     "net-misc/curl",
 ]
