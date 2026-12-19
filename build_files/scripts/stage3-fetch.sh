@@ -18,7 +18,9 @@ test -n "${tarball}" || { printf 'no stage3 in pointer file\n' >&2; exit 1; }
 curl -fsSL -o /stage3.tar.xz "${STAGE3_BASE}/${tarball}"
 curl -fsSL -o /stage3.tar.xz.sha256 "${STAGE3_BASE}/${tarball}.sha256"
 
-expected=$(awk 'NF { print $1; exit }' /stage3.tar.xz.sha256)
+# The .sha256 file is also PGP clearsigned; take the hash whose second field
+# names the tarball, never the armor line.
+expected=$(awk -v want="${tarball}" '$2 == want && length($1) == 64 && $1 ~ /^[0-9a-f]+$/ { print $1; exit }' /stage3.tar.xz.sha256)
 test -n "${expected}" || { printf 'empty upstream sha256\n' >&2; exit 1; }
 printf '%s  /stage3.tar.xz\n' "${expected}" | sha256sum -c -
 
