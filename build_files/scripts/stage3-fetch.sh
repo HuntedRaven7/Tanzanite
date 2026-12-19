@@ -10,7 +10,9 @@ set -euo pipefail
 apk add --no-cache curl tar xz
 
 pointer=$(curl -fsSL "${STAGE3_BASE}/latest-stage3-amd64-hardened-selinux-systemd.txt")
-tarball=$(printf '%s\n' "${pointer}" | awk '/^[^#]/ { print $1; exit }')
+# The pointer file is PGP clearsigned; select the stage3 line explicitly so
+# the "-----BEGIN PGP SIGNED MESSAGE-----" armor is never mistaken for a name.
+tarball=$(printf '%s\n' "${pointer}" | awk '/^stage3-.*\.tar\.xz([[:space:]]|$)/ { print $1; exit }')
 test -n "${tarball}" || { printf 'no stage3 in pointer file\n' >&2; exit 1; }
 
 curl -fsSL -o /stage3.tar.xz "${STAGE3_BASE}/${tarball}"

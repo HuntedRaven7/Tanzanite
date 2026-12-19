@@ -346,6 +346,7 @@ jobs:
           args=(
             --file "${{ steps.buildmeta.outputs.containerfile }}"
             --build-arg "STAGE3_BASE=${STAGE3_BASE}"
+            --build-arg "BOOTC_VERSION=${BOOTC_VERSION}"
             --build-arg "TOOLCHAIN=${TOOLCHAIN}"
             --build-arg "VARIANT=${VARIANT}"
             --build-arg "CACHE_KEY=${CACHE_KEY}"
