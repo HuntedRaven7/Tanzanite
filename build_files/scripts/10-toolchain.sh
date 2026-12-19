@@ -30,3 +30,9 @@ esac
 
 load_pkgs common
 run_emerge -vDN --getbinpkg "${pkgs[@]}"
+
+# Clang now exists, so switch from the GCC bootstrap configuration to the
+# machine-specific ThinLTO + USE="lto pgo" configuration for @world.
+if [ "${TOOLCHAIN}" = clang ]; then
+    install -m 0644 /config/make.conf.clang /etc/portage/make.conf
+fi

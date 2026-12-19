@@ -56,7 +56,10 @@ sync-uri = https://github.com/gentoo/guru.git
 auto-sync = no
 EOF
 
-make_conf="/config/make.conf.${TOOLCHAIN}"
+# Always bootstrap with GCC: the clang make.conf names a compiler that does
+# not exist until 10-toolchain.sh has installed it. That script swaps in the
+# clang configuration once the toolchain is available.
+make_conf=/config/make.conf.gcc
 if [ ! -f "${make_conf}" ]; then
     die "missing ${make_conf}"
 fi
