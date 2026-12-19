@@ -25,5 +25,7 @@ test -n "${expected}" || { printf 'empty upstream sha256\n' >&2; exit 1; }
 printf '%s  /stage3.tar.xz\n' "${expected}" | sha256sum -c -
 
 mkdir -p /stage3
-tar -xpf /stage3.tar.xz -C /stage3 --numeric-owner
+# Device nodes in the stage3 tarball cannot be mknod'd inside a runner
+# container. bootc supplies /dev at boot, so they are never needed in the image.
+tar -xpf /stage3.tar.xz -C /stage3 --numeric-owner --exclude='./dev/*'
 rm -f /stage3.tar.xz /stage3.tar.xz.sha256
