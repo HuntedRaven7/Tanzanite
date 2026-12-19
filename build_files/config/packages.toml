@@ -1,0 +1,86 @@
+# All packages installed by the Tanzanite image builds live in this manifest.
+# build/scripts/pkg-list.sh reads one section at a time; version placeholders
+# are expanded from config/versions.env.
+
+# build/scripts/20-world.sh - explicit packages installed after @world.
+[base]
+packages = [
+    "sys-apps/systemd",
+    "sys-apps/dbus",
+    "sys-apps/kmod",
+    "sys-apps/iproute2",
+    "net-misc/curl",
+    "dev-vcs/git",
+    "sys-devel/make",
+]
+
+# build/scripts/10-toolchain.sh - Clang stack selected by TOOLCHAIN=clang.
+[toolchain.clang]
+packages = [
+    "llvm-core/llvm",
+    "llvm-core/clang",
+    "llvm-core/lld",
+    "llvm-core/clang-common",
+    "llvm-runtimes/compiler-rt",
+    "llvm-runtimes/compiler-rt-sanitizers",
+]
+
+# build/scripts/10-toolchain.sh - stack selected by TOOLCHAIN=gcc.
+[toolchain.gcc]
+packages = [
+    "sys-devel/gcc",
+]
+
+# build/scripts/10-toolchain.sh - GCC fallback, installed for both toolchains.
+[common]
+packages = [
+    "sys-devel/gcc",
+]
+
+# build/scripts/30-selinux.sh - installed with FEATURES="-selinux".
+[selinux.base]
+packages = [
+    "sec-policy/selinux-base",
+]
+
+# build/scripts/30-selinux.sh - installed with FEATURES="-selinux -sesandbox".
+[selinux.policy]
+packages = [
+    "sec-policy/selinux-base-policy",
+    "sec-policy/selinux-systemd",
+    "sec-policy/selinux-dbus",
+    "sec-policy/selinux-policykit",
+]
+
+# build/scripts/40-bootc.sh - bootc runtime, kernel and dracut dependencies.
+[bootc]
+packages = [
+    "dev-util/ostree",
+    "sys-kernel/dracut",
+    "sys-kernel/gentoo-kernel-bin",
+    "dev-vcs/git",
+    "sys-devel/make",
+    "dev-lang/rust-bin",
+    "net-misc/curl",
+]
+
+# build/Containerfile.desktop (also the desktop branch of 20-world.sh).
+[desktop]
+packages = [
+    "=gui-apps/quickshell-${QUICKSHELL_VERSION}",
+    "=app-accessibility/voxtype-${VOXTYPE_VERSION}",
+    "gui-wm/umbriel",
+    "x11-base/xwayland",
+    "sys-apps/xdg-desktop-portal",
+    "gui-libs/xdg-desktop-portal-wlr",
+    "sys-auth/polkit",
+    "media-fonts/dejavu",
+    "media-fonts/noto",
+    "x11-terms/xterm",
+]
+
+# build/Containerfile.nvidia - open kernel module variant.
+[nvidia]
+packages = [
+    "x11-drivers/nvidia-drivers",
+]

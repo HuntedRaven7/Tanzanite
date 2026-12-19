@@ -1,0 +1,80 @@
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: ["config:recommended"],
+
+  // Only the managers this repository actually uses. No Helm/npm/etc. noise.
+  enabledManagers: ["github-actions", "dockerfile", "regex", "custom.regex"],
+
+  // Run in the quiet hours so digest PRs do not disturb daytime builds.
+  timezone: "UTC",
+  schedule: ["after 2am and before 5am every weekday"],
+  prConcurrentLimit: 5,
+  prHourlyLimit: 2,
+
+  customManagers: [
+    // Umbriel is consumed from a single pinned upstream commit (no releases).
+    // git-refs resolves the current `main` ref and rewrites the 40-hex pin.
+    {
+      customType: "regex",
+      description: "Pin Umbriel WC to the current upstream main commit",
+      managerFilePatterns: ["/overlay/tanzanite/gui-wm/umbriel/umbriel-9999\\.ebuild$/"],
+      matchStrings: [
+        "EGIT_COMMIT=[\"'](?<currentDigest>[0-9a-f]{40})[\"']",
+      ],
+      datasourceTemplate: "git-refs",
+      depNameTemplate: "noctalia-dev/umbriel",
+      packageNameTemplate: "https://github.com/noctalia-dev/umbriel",
+      currentValueTemplate: "main",
+    },
+
+    // VERSION values in the central shell-sourceable config file.
+    {
+      customType: "regex",
+      description: "Track voxtype releases referenced by build_files/config/versions.env",
+      managerFilePatterns: ["/build_files/config/versions\\.env$/"],
+      matchStrings: [
+        "VOXTYPE_VERSION=[\"']?v?(?<currentValue>\\d+\\.\\d+\\.\\d+)[\"']?",
+      ],
+      datasourceTemplate: "github-releases",
+      depNameTemplate: "peteonrails/voxtype",
+      versioningTemplate: "semver",
+    },
+    {
+      customType: "regex",
+      description: "Track Quickshell releases referenced by build_files/config/versions.env",
+      managerFilePatterns: ["/build_files/config/versions\\.env$/"],
+      matchStrings: [
+        "QUICKSHELL_VERSION=[\"']?v?(?<currentValue>\\d+\\.\\d+\\.\\d+)[\"']?",
+      ],
+      datasourceTemplate: "github-releases",
+      depNameTemplate: "quickshell-mirror/quickshell",
+      versioningTemplate: "semver",
+    },
+  ],
+
+  packageRules: [
+    {
+      description: "Group and auto-merge GitHub Actions SHA-digest bumps",
+      matchManagers: ["github-actions"],
+      matchUpdateTypes: ["digest"],
+      groupName: "github-actions digest pins",
+      automerge: true,
+    },
+    {
+      description: "Group and auto-merge container image digest bumps",
+      matchManagers: ["dockerfile"],
+      matchUpdateTypes: ["digest"],
+      groupName: "docker digest pins",
+      automerge: true,
+    },
+    {
+      // current-stage3-* is a rolling symlink, not a versionable artifact.
+      description: "Never try to version the rolling Gentoo stage3 URL",
+      matchPackageNames: [
+        "/current-stage3/",
+        "/distfiles\\.gentoo\\.org/",
+      ],
+      enabled: false,
+    },
+  ],
+}

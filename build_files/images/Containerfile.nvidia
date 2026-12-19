@@ -1,0 +1,16 @@
+# syntax=docker/dockerfile:1.7
+# Tanzanite desktop-nvidia: open kernel module + modeset initramfs.
+
+ARG BASE_IMAGE=ghcr.io/huntedraven7/tanzanite/desktop-clang:testing
+FROM ${BASE_IMAGE}
+
+ARG TOOLCHAIN=clang
+ARG VARIANT=desktop-nvidia
+
+LABEL containers.bootc=1
+
+RUN --mount=type=bind,src=build_files/config,dst=/config \
+    --mount=type=bind,src=build_files/scripts,dst=/build \
+    --mount=type=bind,src=build_files/cache,dst=/cache \
+    --mount=type=tmpfs,dst=/tmp \
+    /build/60-nvidia.sh

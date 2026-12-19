@@ -1,0 +1,78 @@
+#!/bin/bash
+# Prepare Portage: local tanzanite overlay, GURU, per-toolchain make.conf,
+# package.use/package.env and (optionally) a restored binpkg cache.
+
+set -euo pipefail
+
+# shellcheck source=/dev/null
+. /config/00-functions
+if [ -r /config/versions.env ]; then
+    # shellcheck source=/dev/null
+    . /config/versions.env
+fi
+
+TOOLCHAIN="${TOOLCHAIN:-clang}"
+CACHE_HIT="${CACHE_HIT:-0}"
+CACHE_KEY="${CACHE_KEY:-}"
+
+case "${TOOLCHAIN}" in
+    clang | gcc) ;;
+    *)
+        die "TOOLCHAIN must be clang or gcc (got ${TOOLCHAIN})"
+        ;;
+esac
+
+PORTAGE_DIR=/etc/portage
+PKGDIR=/var/cache/binpkgs
+
+mkdir -p "${PORTAGE_DIR}/repos.conf" \
+    "${PORTAGE_DIR}/package.use" \
+    "${PORTAGE_DIR}/package.env" \
+    /var/db/repos "${PKGDIR}" /var/cache/distfiles
+
+cat >"${PORTAGE_DIR}/repos.conf/tanzanite.conf" <<'EOF'
+[tanzanite]
+location = /var/db/repos/tanzanite
+auto-sync = no
+EOF
+
+cat >"${PORTAGE_DIR}/repos.conf/guru.conf" <<'EOF'
+[guru]
+location = /var/db/repos/guru
+sync-type = git
+sync-uri = https://github.com/gentoo/guru.git
+auto-sync = yes
+EOF
+
+make_conf="/config/make.conf.${TOOLCHAIN}"
+if [ ! -f "${make_conf}" ]; then
+    die "missing ${make_conf}"
+fi
+install -m 0644 "${make_conf}" "${PORTAGE_DIR}/make.conf"
+
+# /config/package.use and /config/package.env are directories; accept a plain
+# file too so older config snapshots still work.
+for kind in package.use package.env; do
+    src="/config/${kind}"
+    if [ -d "${src}" ]; then
+        cp -a "${src}"/. "${PORTAGE_DIR}/${kind}"/
+    elif [ -f "${src}" ]; then
+        install -m 0644 "${src}" "${PORTAGE_DIR}/${kind}"
+    else
+        printf 'WARNING: no %s in /config\n' "${kind}" >&2
+    fi
+done
+
+# The chosen make.conf carries the container FEATURES removals
+# (-ipc-sandbox -network-sandbox -pid-sandbox) and buildpkg/binpkg-multi-instance.
+run_emerge --sync
+
+if [ "${CACHE_HIT}" = 1 ]; then
+    cache_src=/cache
+    if [ ! -d "${cache_src}" ]; then
+        die "CACHE_HIT=1 but no extracted cache at ${cache_src}"
+    fi
+    printf 'Restoring binpkgs for %s (%s)\n' "${CACHE_KEY:-unknown}" "${cache_src}"
+    cp -a "${cache_src}"/. "${PKGDIR}"/
+    emaint binhost --fix
+fi

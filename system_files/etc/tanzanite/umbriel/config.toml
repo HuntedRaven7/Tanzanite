@@ -1,0 +1,17 @@
+# Umbriel composition for Tanzanite desktop images.
+
+[general]
+mod_key = "Super"
+xwayland = true
+autostart = ["quickshell"]
+
+[keybinds]
+"Mod+Return" = "spawn xterm"
+
+# Quickshell's bar is a plain layer-shell surface in the tanzanite-bar
+# namespace; blur it without blurring live window content underneath.
+[[layer_rule]]
+match.namespace = "^tanzanite-bar$"
+blur = true
+blur_optimized = false
+blur_popups = true

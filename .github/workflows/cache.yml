@@ -1,0 +1,104 @@
+name: Cache readiness
+
+# Daily check of the six binpkg-cache cells. Missing cells are warmed by
+# calling build.yml with cache_warm=true. This workflow never commits files.
+
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: cache-readiness
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    name: Check all cache cells
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      missing_count: ${{ steps.ready.outputs.missing_count }}
+      missing_list: ${{ steps.ready.outputs.missing }}
+      missing_json: ${{ steps.ready.outputs.missing_json }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+        with:
+          persist-credentials: false
+
+      - name: Install ORAS
+        uses: oras-project/setup-oras@22ce207df3b08e061f537244349aac6ae1d214f6 # v1.2.4
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@d58896d6a1865668819e1d91763c7751a165e159 # v3.9.2
+
+      - name: Log in to GHCR (read-only)
+        uses: docker/login-action@184bdaa0721073962dff0199f1fb9940f07167d1 # v3.5.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Probe every variant/toolchain cell
+        id: ready
+        run: bash scripts/cache-ready.sh
+
+      - name: Report missing cells
+        run: |
+          {
+            echo "## Cache readiness"
+            echo ""
+            echo "Missing cells: **${{ steps.ready.outputs.missing_count }}**"
+            echo "Missing: \`${{ steps.ready.outputs.missing || 'none' }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  warm:
+    name: Warm ${{ matrix.variant }}-${{ matrix.toolchain }}
+    needs: discover
+    if: needs.discover.outputs.missing_count != '0'
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.discover.outputs.missing_json) }}
+    uses: ./.github/workflows/build.yml
+    with:
+      variant: ${{ matrix.variant }}
+      toolchain: ${{ matrix.toolchain }}
+      cache_warm: true
+    secrets: inherit
+
+  report:
+    name: Report warming result
+    needs: [discover, warm]
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Write job summary
+        env:
+          MISSING: ${{ needs.discover.outputs.missing_count }}
+          WARM_RESULT: ${{ needs.warm.result }}
+          MISSING_LIST: ${{ needs.discover.outputs.missing_list }}
+        run: |
+          set -euo pipefail
+          warmed=0
+          if [[ "$WARM_RESULT" == "success" ]]; then
+            warmed="$MISSING"
+          fi
+          {
+            echo "## Cache warming result"
+            echo ""
+            echo "- Missing cells: **${MISSING:-0}**"
+            echo "- Warmed cells: **${warmed}**"
+            echo "- Warm job status: \`${WARM_RESULT}\`"
+            echo "- Cells: \`${MISSING_LIST:-none}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

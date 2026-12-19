@@ -1,0 +1,4 @@
+# Umbriel is Wayland-only: enable layer-shell and session-lock, disable the
+# X11, Hyprland/i3 and screencopy integrations. sockets/jemalloc match the
+# upstream-recommended GURU defaults.
+gui-apps/quickshell wayland layer-shell session-lock sockets jemalloc -X -i3 -hyprland -screencopy

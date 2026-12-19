@@ -1,0 +1,3 @@
+# boot: systemd-boot/UKI support. cryptsetup + tpm: encrypted root and
+# measured boot integration for the hardened image.
+sys-apps/systemd boot tpm cryptsetup

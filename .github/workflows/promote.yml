@@ -1,0 +1,128 @@
+name: Promote channel
+
+# Promote an already-signed `testing` image to a named channel. The source is
+# always `testing`; `stable` is therefore a promotion *of* testing, never a
+# rebuild. Fail closed if the source tag is missing.
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Target channel
+        required: true
+        default: testing
+        type: choice
+        options:
+          - testing
+          - stable
+      variant:
+        description: Image variant
+        required: true
+        default: base
+        type: choice
+        options:
+          - base
+          - desktop
+          - desktop-nvidia
+      toolchain:
+        description: Toolchain
+        required: true
+        default: clang
+        type: choice
+        options:
+          - clang
+          - gcc
+
+permissions: {}
+
+concurrency:
+  group: promote-${{ inputs.channel }}-${{ inputs.variant }}-${{ inputs.toolchain }}
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    name: ${{ inputs.variant }}-${{ inputs.toolchain }} → ${{ inputs.channel }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    env:
+      IMAGE: ghcr.io/huntedraven7/tanzanite/${{ inputs.variant }}-${{ inputs.toolchain }}
+      SOURCE_TAG: testing
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@d58896d6a1865668819e1d91763c7751a165e159 # v3.9.2
+
+      - name: Install skopeo
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq skopeo
+
+      - name: Log in to GHCR
+        uses: docker/login-action@184bdaa0721073962dff0199f1fb9940f07167d1 # v3.5.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve testing digest (fail closed)
+        id: source
+        env:
+          AUTHFILE: /home/runner/.docker/config.json
+        run: |
+          set -euo pipefail
+          src="docker://${IMAGE}:${SOURCE_TAG}"
+          if ! skopeo inspect --authfile "$AUTHFILE" "$src" > source-inspect.json; then
+            echo "::error::Source tag ${IMAGE}:${SOURCE_TAG} is missing or unreadable; refusing to promote."
+            exit 1
+          fi
+          digest="$(jq -r '.Digest // empty' source-inspect.json)"
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::Could not resolve a valid digest for ${src}; refusing to promote."
+            exit 1
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Promoting ${src} (${digest})"
+
+      - name: Copy digest to channel tags
+        id: copy
+        env:
+          AUTHFILE: /home/runner/.docker/config.json
+          DIGEST: ${{ steps.source.outputs.digest }}
+        run: |
+          set -euo pipefail
+          stamp="$(date -u +%Y%m%d)"
+          dated="${{ inputs.channel }}-${stamp}"
+          echo "stamp=$stamp" >> "$GITHUB_OUTPUT"
+          echo "dated_tag=$dated" >> "$GITHUB_OUTPUT"
+          for tag in "${{ inputs.channel }}" "$dated"; do
+            skopeo copy --authfile "$AUTHFILE" \
+              "docker://${IMAGE}@${DIGEST}" "docker://${IMAGE}:${tag}"
+            echo "copied ${IMAGE}:${tag}"
+          done
+
+      # Signing is digest-scoped, so one signature covers both promoted tags;
+      # each tag is verified explicitly below.
+      - name: Sign channel tag
+        env:
+          IMAGE_REF: ${{ env.IMAGE }}
+          DIGEST: ${{ steps.source.outputs.digest }}
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: bash scripts/sign.sh
+
+      - name: Verify promoted tags
+        env:
+          COSIGN_PUBLIC_KEY: ${{ secrets.COSIGN_PRIVATE_KEY != '' && format('{0}/cosign.pub', github.workspace) || '' }}
+        run: |
+          set -euo pipefail
+          bash scripts/verify.sh "${IMAGE}:${{ inputs.channel }}"
+          bash scripts/verify.sh "${IMAGE}:${{ steps.copy.outputs.dated_tag }}"

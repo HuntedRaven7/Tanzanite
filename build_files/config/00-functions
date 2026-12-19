@@ -1,0 +1,39 @@
+#!/bin/bash
+# Shared helpers for the numbered image-build scripts.
+# This file is sourced, never executed: it has no side effects on its own.
+
+die() {
+    printf 'ERROR: %s\n' "$*" >&2
+    exit 1
+}
+
+# Log the full emerge invocation and abort the build if it fails.
+run_emerge() {
+    printf '>>> emerge %s\n' "$*"
+    if ! emerge "$@"; then
+        die "emerge failed: $*"
+    fi
+}
+
+# Load atoms from one section/key of the TOML manifest into the caller's
+# global pkgs array. An empty result is a build-breaking configuration error.
+load_pkgs() {
+    local section=$1 key=${2:-packages}
+    mapfile -t pkgs < <(/build/pkg-list.sh "${section}" "${key}")
+    if [ "${#pkgs[@]}" -eq 0 ]; then
+        die "no atoms for TOML section [${section}] key ${key}"
+    fi
+}
+
+# Drop build residue. PKGDIR (/var/cache/binpkgs) and all SELinux state
+# (/etc/selinux, /.autorelabel, log directory labels) are intentionally kept.
+script_cleanup() {
+    rm -rf /var/tmp/portage /var/tmp/portage.*
+    rm -rf /usr/portage
+    rm -rf /var/cache/distfiles/* /var/cache/edb/* /var/cache/man/*
+    rm -rf /tmp/* /tmp/.[!.]* 2>/dev/null || true
+
+    if [ -d /var/log ]; then
+        find /var/log -type f -delete
+    fi
+}

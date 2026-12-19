@@ -1,0 +1,44 @@
+# Tanzanite primary toolchain: Clang/LLVM with ThinLTO.
+# Target machine: AMD Ryzen 7 5800X (Zen 3), x86_64.
+# Installed as /etc/portage/make.conf from build_files/config/make.conf.clang.
+
+CHOST="x86_64-pc-linux-gnu"
+ACCEPT_KEYWORDS="~amd64"
+
+# Zen 3 is pinned explicitly instead of -march=native: the runner that
+# builds the image and the Ryzen 7 5800X that boots it must agree.
+COMMON_FLAGS="-march=znver3 -mtune=znver3 -O2 -pipe -flto=thin -Werror=odr -Werror=strict-aliasing"
+CFLAGS="${COMMON_FLAGS}"
+CXXFLAGS="${COMMON_FLAGS}"
+FCFLAGS="${COMMON_FLAGS}"
+FFLAGS="${COMMON_FLAGS}"
+
+# Clang does not implement -Wlto-type-mismatch, so it is deliberately absent
+# from the warning flags above. -fuse-ld=lld is kept explicit even though
+# llvm-core/clang-common[default-lld] also passes it, and ThinLTO needs lld.
+LDFLAGS="${COMMON_FLAGS} -fuse-ld=lld ${LDFLAGS}"
+
+# USE="lto pgo" ONLY activates ebuild-specific logic (e.g. GCC bootstrap-lto,
+# Python --enable-optimizations, Firefox MOZ_PGO). It does not turn on LTO for
+# the system: the -flto=thin in COMMON_FLAGS/LDFLAGS above is what does that.
+# PGO is per-package; no global -fprofile-generate/-fprofile-use flags are set.
+USE="lto pgo systemd wayland dracut"
+
+# Container builds have no usable IPC/pid/network namespaces for Portage.
+FEATURES="buildpkg binpkg-multi-instance -ipc-sandbox -network-sandbox -pid-sandbox"
+PKGDIR="/var/cache/binpkgs"
+PORTAGE_BINHOST="file:///var/cache/binpkgs"
+EMERGE_DEFAULT_OPTS="--jobs $(nproc) --load-average $(nproc) --getbinpkg --binpkg-respect-use=y"
+MAKEOPTS="-j$(nproc)"
+
+# MCS is the only SELinux policy type built into the image. POLICY_TYPES is
+# kept in sync for sec-policy packages that still use the legacy variable.
+SELINUX_POLICY_TYPES="mcs"
+POLICY_TYPES="mcs"
+
+CC="clang"
+CPP="clang-cpp"
+CXX="clang++"
+AR="llvm-ar"
+NM="llvm-nm"
+RANLIB="llvm-ranlib"
