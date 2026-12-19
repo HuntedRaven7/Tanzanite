@@ -30,6 +30,16 @@ mkdir -p "${PORTAGE_DIR}/repos.conf" \
     "${PORTAGE_DIR}/package.env" \
     /var/db/repos "${PKGDIR}" /var/cache/distfiles
 
+# The stage3 ships rsync but no git, so the initial Gentoo tree sync must use
+# rsync. Later stages install git from the synced tree for overlays and bootc.
+cat >"${PORTAGE_DIR}/repos.conf/gentoo.conf" <<'EOF'
+[gentoo]
+location = /var/db/repos/gentoo
+sync-type = rsync
+sync-uri = rsync://rsync.gentoo.org/gentoo-portage
+auto-sync = yes
+EOF
+
 cat >"${PORTAGE_DIR}/repos.conf/tanzanite.conf" <<'EOF'
 [tanzanite]
 location = /var/db/repos/tanzanite
