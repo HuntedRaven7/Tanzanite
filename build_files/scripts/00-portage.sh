@@ -46,12 +46,14 @@ location = /var/db/repos/tanzanite
 auto-sync = no
 EOF
 
+# GURU needs git, which is not installed until the base layer is complete.
+# The desktop stage syncs it explicitly with `emaint sync -r guru`.
 cat >"${PORTAGE_DIR}/repos.conf/guru.conf" <<'EOF'
 [guru]
 location = /var/db/repos/guru
 sync-type = git
 sync-uri = https://github.com/gentoo/guru.git
-auto-sync = yes
+auto-sync = no
 EOF
 
 make_conf="/config/make.conf.${TOOLCHAIN}"
