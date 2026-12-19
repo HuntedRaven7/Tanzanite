@@ -1,0 +1,6 @@
+# Tanzanite desktop base: hardened SELinux/systemd plus the Wayland audio
+# and graphics stack used by Umbriel WC and the Quickshell shell.
+USE="${USE} wayland dbus systemd pipewire alsa opengl"
+
+# The whole image tracks Gentoo testing; our make.conf files set the same.
+ACCEPT_KEYWORDS="~amd64"

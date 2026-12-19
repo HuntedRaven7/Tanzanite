@@ -1,0 +1,3 @@
+# All sec-policy modules are built for systemd and the mcs policy type
+# (SELINUX_POLICY_TYPES in make.conf).
+sec-policy/* systemd

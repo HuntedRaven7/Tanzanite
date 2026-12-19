@@ -1,0 +1,4 @@
+# Enforcing MCS policy; bootc applies file contexts at deploy time and
+# /.autorelabel forces the first-boot relabel.
+SELINUX=enforcing
+SELINUXTYPE=mcs

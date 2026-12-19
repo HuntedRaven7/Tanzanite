@@ -1,0 +1,35 @@
+# Temporary GCC configuration used only until Clang is installed.
+# Target machine: AMD Ryzen 7 5800X (Zen 3), x86_64.
+# Installed as /etc/portage/make.conf from build_files/config/make.conf.bootstrap.
+
+CHOST="x86_64-pc-linux-gnu"
+ACCEPT_KEYWORDS="~amd64"
+
+# Same machine and cache settings as the Clang configuration. Link-time and
+# profiling optimization are deliberately reserved for the Clang build.
+COMMON_FLAGS="-march=znver3 -mtune=znver3 -O2 -pipe"
+CFLAGS="${COMMON_FLAGS}"
+CXXFLAGS="${COMMON_FLAGS}"
+FCFLAGS="${COMMON_FLAGS}"
+FFLAGS="${COMMON_FLAGS}"
+LDFLAGS="${COMMON_FLAGS} -Wl,--as-needed ${LDFLAGS}"
+
+# We do not ask ebuilds to run their link-time or profiling build paths in
+# this fallback configuration.
+USE="systemd wayland dracut"
+
+FEATURES="buildpkg binpkg-multi-instance -ipc-sandbox -network-sandbox -pid-sandbox"
+PKGDIR="/var/cache/binpkgs"
+PORTAGE_BINHOST="file:///var/cache/binpkgs"
+EMERGE_DEFAULT_OPTS="--jobs $(nproc) --load-average $(nproc) --getbinpkg --binpkg-respect-use=y"
+MAKEOPTS="-j$(nproc)"
+
+SELINUX_POLICY_TYPES="mcs"
+POLICY_TYPES="mcs"
+
+CC="gcc"
+CPP="gcc -E"
+CXX="g++"
+AR="ar"
+NM="nm"
+RANLIB="ranlib"

@@ -1,0 +1,14 @@
+# Per-package GCC fallback for /etc/portage/package.env: no LTO and no PGO.
+# Same Zen 3 tuning as the bootstrap config; no link-time or profiling optimization.
+COMMON_FLAGS="-march=znver3 -mtune=znver3 -O2 -pipe"
+CFLAGS="${COMMON_FLAGS}"
+CXXFLAGS="${COMMON_FLAGS}"
+FCFLAGS="${COMMON_FLAGS}"
+FFLAGS="${COMMON_FLAGS}"
+LDFLAGS="${COMMON_FLAGS} -Wl,--as-needed ${LDFLAGS}"
+CC="gcc"
+CPP="gcc -E"
+CXX="g++"
+AR="ar"
+NM="nm"
+RANLIB="ranlib"

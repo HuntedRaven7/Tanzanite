@@ -1,0 +1,21 @@
+# Signing material is never committed. The private key lives only in secrets/
+# and is injected into CI via the COSIGN_PRIVATE_KEY repository secret.
+/secrets/
+
+# Local build/cache scratch space
+/.cache/
+/build_files/cache/
+/dist/
+/output/
+/tmp/
+*.tar
+*.tar.zst
+
+# Editor/OS noise
+.DS_Store
+*.swp
+*~
+
+# Python/Javascript leftovers from local tooling
+__pycache__/
+node_modules/

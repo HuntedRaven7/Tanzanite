@@ -1,0 +1,38 @@
+# syntax=docker/dockerfile:1.7
+# Tanzanite base: hardened SELinux/systemd stage3, Clang/GCC, binpkgs, bootc.
+# Config, scripts and cache are bind mounts for the RUN, never image layers.
+
+ARG BUILD_HELPER=docker.io/library/alpine:3.22
+ARG STAGE3_BASE=https://distfiles.gentoo.org/releases/amd64/autobuilds/current-stage3-amd64-hardened-selinux-systemd
+
+# Fetch/verify stage3 in a throwaway helper; none of it survives into the image.
+FROM ${BUILD_HELPER} AS stage3-fetch
+ARG STAGE3_BASE
+COPY build_files/scripts/stage3-fetch.sh /stage3-fetch.sh
+RUN /stage3-fetch.sh
+
+FROM scratch
+COPY --from=stage3-fetch /stage3 /
+
+ARG TOOLCHAIN=clang
+ARG VARIANT=base
+ARG CACHE_KEY
+ARG CACHE_HIT=0
+ARG BOOTC_VERSION
+
+LABEL containers.bootc=1
+
+COPY overlay/ /var/db/repos/tanzanite/
+COPY system_files/ /system_files/
+
+RUN --mount=type=bind,src=build_files/config,dst=/config \
+    --mount=type=bind,src=build_files/scripts,dst=/build \
+    --mount=type=bind,src=build_files/cache,dst=/cache \
+    --mount=type=tmpfs,dst=/tmp \
+    /build/00-portage.sh && \
+    /build/10-toolchain.sh && \
+    /build/20-world.sh && \
+    /build/30-selinux.sh && \
+    /build/40-bootc.sh && \
+    /build/90-cleanup.sh && \
+    bootc container lint

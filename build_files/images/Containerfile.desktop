@@ -1,0 +1,16 @@
+# syntax=docker/dockerfile:1.7
+# Tanzanite desktop: Umbriel WC + Quickshell + voxtype on the base image.
+
+ARG BASE_IMAGE=ghcr.io/huntedraven7/tanzanite/base-clang:testing
+FROM ${BASE_IMAGE}
+
+ARG TOOLCHAIN=clang
+ARG VARIANT=desktop
+
+LABEL containers.bootc=1
+
+RUN --mount=type=bind,src=build_files/config,dst=/config \
+    --mount=type=bind,src=build_files/scripts,dst=/build \
+    --mount=type=bind,src=build_files/cache,dst=/cache \
+    --mount=type=tmpfs,dst=/tmp \
+    /build/50-desktop.sh

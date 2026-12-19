@@ -1,0 +1,3 @@
+# Per-package fallback: add an atom here when it breaks with Clang ThinLTO+PGO.
+sys-devel/gcc compiler-gcc
+sys-apps/less nolto.conf

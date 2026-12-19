@@ -1,0 +1,9 @@
+# bootc update and early-boot units required by the image layout.
+enable bootc-fetch-apply-updates.timer
+enable bootc-log-boot.service
+enable bootc-early-tmpfiles.service
+enable bootc-early-overlay-relabel.service
+
+# Recreate the bootc /var skeleton and SELinux-relevant paths after reset;
+# first-boot SELinux relabel is driven by /.autorelabel.
+enable systemd-tmpfiles-setup.service

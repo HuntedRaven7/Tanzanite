@@ -1,0 +1,456 @@
+name: Build images
+
+# One reusable workflow for scheduled, pushed, dispatched and cache-warm
+# builds. Every cell (variant x toolchain) is independent and builds on a
+# standard GitHub-hosted ubuntu-24.04 runner.
+
+on:
+  workflow_call:
+    inputs:
+      variant:
+        description: Variant to build, or "all"
+        required: true
+        type: string
+      toolchain:
+        description: Toolchain to build, or "all"
+        required: true
+        type: string
+      cache_warm:
+        description: Warm-only build (no channel promotion)
+        required: false
+        default: false
+        type: boolean
+  push:
+    branches: [main]
+    paths-ignore:
+      - README.md
+  pull_request:
+    paths-ignore:
+      - README.md
+  schedule:
+    # Weekly rebuild of all cells; the daily readiness check lives in cache.yml.
+    - cron: "17 5 * * 0"
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: Variant to build
+        required: true
+        default: all
+        type: choice
+        options: [all, base, desktop, desktop-nvidia]
+      toolchain:
+        description: Toolchain to build
+        required: true
+        default: all
+        type: choice
+        options: [all, clang]
+      cache_warm:
+        description: Warm-only build (no channel promotion)
+        required: false
+        default: false
+        type: boolean
+
+permissions: {}
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  REGISTRY: ghcr.io/huntedraven7/tanzanite
+
+jobs:
+  prepare:
+    name: Expand build matrix
+    runs-on: ubuntu-24.04
+    permissions: {}
+    outputs:
+      matrix: ${{ steps.cells.outputs.matrix }}
+      cache_warm: ${{ steps.meta.outputs.cache_warm }}
+      can_write: ${{ steps.perm.outputs.can_write }}
+    steps:
+      - name: Expand cells
+        id: cells
+        env:
+          IN_VARIANT: ${{ inputs.variant || '' }}
+          IN_TOOLCHAIN: ${{ inputs.toolchain || '' }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          all_variants=(base desktop desktop-nvidia)
+          all_toolchains=(clang)
+          v="$IN_VARIANT"
+          t="$IN_TOOLCHAIN"
+
+          # Push/PR/schedule have no inputs: build the full three-cell matrix.
+          if [[ "$EVENT_NAME" != "workflow_call" && "$EVENT_NAME" != "workflow_dispatch" ]]; then
+            v=all
+            t=all
+          fi
+          [[ -z "$v" ]] && v=all
+          [[ -z "$t" ]] && t=all
+
+          if [[ "$v" == all ]]; then
+            variants=("${all_variants[@]}")
+          else
+            variants=()
+            for candidate in "${all_variants[@]}"; do
+              if [[ "$candidate" == "$v" ]]; then variants+=("$candidate"); fi
+            done
+            if [[ ${#variants[@]} -eq 0 ]]; then
+              echo "::error::Unknown variant '$v' (expected: all, ${all_variants[*]})"
+              exit 1
+            fi
+          fi
+
+          if [[ "$t" == all ]]; then
+            toolchains=("${all_toolchains[@]}")
+          else
+            toolchains=()
+            for candidate in "${all_toolchains[@]}"; do
+              if [[ "$candidate" == "$t" ]]; then toolchains+=("$candidate"); fi
+            done
+            if [[ ${#toolchains[@]} -eq 0 ]]; then
+              echo "::error::Unknown toolchain '$t' (expected: all, ${all_toolchains[*]})"
+              exit 1
+            fi
+          fi
+
+          cells='[]'
+          for cell_variant in "${variants[@]}"; do
+            for cell_toolchain in "${toolchains[@]}"; do
+              cells="$(jq -c --arg variant "$cell_variant" --arg toolchain "$cell_toolchain" \
+                '. + [{variant: $variant, toolchain: $toolchain}]' <<<"$cells")"
+            done
+          done
+          echo "matrix={\"include\":${cells}}" >> "$GITHUB_OUTPUT"
+          echo "Cells: ${cells}"
+
+      - name: Normalize cache_warm
+        id: meta
+        env:
+          WARM: ${{ inputs.cache_warm || false }}
+        run: echo "cache_warm=${WARM:-false}" >> "$GITHUB_OUTPUT"
+
+      - name: Decide whether this event may write
+        id: perm
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name || '' }}
+          THIS_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == pull_request && -n "$HEAD_REPO" && "$HEAD_REPO" != "$THIS_REPO" ]]; then
+            echo "can_write=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "can_write=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: ${{ matrix.variant }}-${{ matrix.toolchain }}
+    needs: prepare
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    env:
+      VARIANT: ${{ matrix.variant }}
+      TOOLCHAIN: ${{ matrix.toolchain }}
+      CACHE_WARM: ${{ needs.prepare.outputs.cache_warm }}
+      CACHE_DIR: ${{ github.workspace }}/tanzanite-cache
+      CACHE_BINPKGS_DIR: ${{ github.workspace }}/build_files/cache
+      IMAGE_REF: ghcr.io/huntedraven7/tanzanite/${{ matrix.variant }}-${{ matrix.toolchain }}
+      # An empty value explicitly disables keyed verification (cosign.pub is
+      # published, so auto-detection would otherwise demand a keyed signature).
+      COSIGN_PUBLIC_KEY: ${{ secrets.COSIGN_PRIVATE_KEY != '' && format('{0}/cosign.pub', github.workspace) || '' }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Install ORAS
+        uses: oras-project/setup-oras@22ce207df3b08e061f537244349aac6ae1d214f6 # v1.2.4
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@d58896d6a1865668819e1d91763c7751a165e159 # v3.9.2
+
+      - name: Ensure podman is available
+        run: |
+          set -euo pipefail
+          if ! command -v podman >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq podman
+          fi
+
+      - name: Compute deterministic cache key
+        id: key
+        run: |
+          set -euo pipefail
+          key="$(bash scripts/cache-key.sh "$VARIANT" "$TOOLCHAIN")"
+          if [[ ! "$key" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::cache-key.sh did not return a 64-hex key"
+            exit 1
+          fi
+          echo "key=${key}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache distfiles
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ~/.cache/distfiles
+          key: ${{ runner.os }}-${{ runner.arch }}-distfiles-${{ matrix.variant }}-${{ matrix.toolchain }}-${{ steps.key.outputs.key }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-distfiles-${{ matrix.variant }}-${{ matrix.toolchain }}-
+            ${{ runner.os }}-${{ runner.arch }}-distfiles-
+
+      - name: Cache ccache
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ~/.cache/ccache
+          key: ${{ runner.os }}-${{ runner.arch }}-ccache-${{ matrix.variant }}-${{ matrix.toolchain }}-${{ steps.key.outputs.key }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-ccache-${{ matrix.variant }}-${{ matrix.toolchain }}-
+            ${{ runner.os }}-${{ runner.arch }}-ccache-
+
+      - name: Preflight binpkg cache
+        id: preflight
+        env:
+          CACHE_KEY: ${{ steps.key.outputs.key }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$CACHE_BINPKGS_DIR"
+          if bash scripts/cache.sh check "$VARIANT" "$TOOLCHAIN"; then
+            echo "hit=1" >> "$GITHUB_OUTPUT"
+            echo "Binpkg cache HIT for ${VARIANT}-${TOOLCHAIN}"
+          else
+            echo "hit=0" >> "$GITHUB_OUTPUT"
+            echo "Binpkg cache MISS for ${VARIANT}-${TOOLCHAIN}"
+          fi
+
+      - name: Pull binpkg cache on hit
+        if: steps.preflight.outputs.hit == '1'
+        env:
+          CACHE_KEY: ${{ steps.key.outputs.key }}
+        run: |
+          set -euo pipefail
+          bash scripts/cache.sh pull "$VARIANT" "$TOOLCHAIN"
+
+      - name: Resolve containerfile and base image
+        id: buildmeta
+        run: |
+          set -euo pipefail
+          case "$VARIANT" in
+            base)
+              echo "containerfile=build_files/images/Containerfile.base" >> "$GITHUB_OUTPUT"
+              echo "base_image=" >> "$GITHUB_OUTPUT"
+              ;;
+            desktop)
+              echo "containerfile=build_files/images/Containerfile.desktop" >> "$GITHUB_OUTPUT"
+              echo "base_image=ghcr.io/huntedraven7/tanzanite/base-${TOOLCHAIN}:testing" >> "$GITHUB_OUTPUT"
+              ;;
+            desktop-nvidia)
+              echo "containerfile=build_files/images/Containerfile.nvidia" >> "$GITHUB_OUTPUT"
+              echo "base_image=ghcr.io/huntedraven7/tanzanite/desktop-${TOOLCHAIN}:testing" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "::error::Unknown variant ${VARIANT}"
+              exit 1
+              ;;
+          esac
+
+      - name: Ensure local base image
+        id: base
+        if: steps.buildmeta.outputs.base_image != ''
+        env:
+          CACHE_KEY: ${{ steps.key.outputs.key }}
+          BASE_IMAGE: ${{ steps.buildmeta.outputs.base_image }}
+        run: |
+          set -euo pipefail
+          set -a
+          # shellcheck disable=SC1091
+          . build_files/config/versions.env
+          set +a
+
+          # Bootstrap images live only in the local podman store. They are
+          # never pushed, including when this job comes from a fork PR.
+          build_base() {
+            local tag="localhost/tanzanite/base-${TOOLCHAIN}:candidate"
+            podman build \
+              --file build_files/images/Containerfile.base \
+              --build-arg "STAGE3_BASE=${STAGE3_BASE}" \
+              --build-arg "BOOTC_VERSION=${BOOTC_VERSION}" \
+              --build-arg "TOOLCHAIN=${TOOLCHAIN}" \
+              --build-arg "VARIANT=base" \
+              --build-arg "CACHE_KEY=${CACHE_KEY}" \
+              --build-arg "CACHE_HIT=0" \
+              --tag "$tag" \
+              . >&2
+            echo "$tag"
+          }
+
+          if podman pull "$BASE_IMAGE"; then
+            echo "Resolved ${BASE_IMAGE} from registry"
+            echo "base_image=${BASE_IMAGE}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "::notice::${BASE_IMAGE} is not available; building the dependency locally"
+
+          case "$VARIANT" in
+            desktop)
+              dep_tag="$(build_base)"
+              ;;
+            desktop-nvidia)
+              base_dep="ghcr.io/huntedraven7/tanzanite/base-${TOOLCHAIN}:testing"
+              if ! podman pull "$base_dep"; then
+                base_dep="$(build_base)"
+              fi
+              dep_tag="localhost/tanzanite/desktop-${TOOLCHAIN}:candidate"
+              podman build \
+                --file build_files/images/Containerfile.desktop \
+                --build-arg "BASE_IMAGE=${base_dep}" \
+                --build-arg "STAGE3_BASE=${STAGE3_BASE}" \
+                --build-arg "BOOTC_VERSION=${BOOTC_VERSION}" \
+                --build-arg "TOOLCHAIN=${TOOLCHAIN}" \
+                --build-arg "VARIANT=desktop" \
+                --build-arg "CACHE_KEY=${CACHE_KEY}" \
+                --build-arg "CACHE_HIT=0" \
+                --tag "$dep_tag" \
+                .
+              ;;
+            *)
+              echo "::error::No local bootstrap available for variant ${VARIANT}"
+              exit 1
+              ;;
+          esac
+
+          echo "Using locally built ${dep_tag}"
+          echo "base_image=${dep_tag}" >> "$GITHUB_OUTPUT"
+
+      - name: Build image
+        id: build
+        env:
+          CACHE_KEY: ${{ steps.key.outputs.key }}
+          CACHE_HIT: ${{ steps.preflight.outputs.hit }}
+        run: |
+          set -euo pipefail
+          set -a
+          # shellcheck disable=SC1091
+          . build_files/config/versions.env
+          set +a
+          args=(
+            --file "${{ steps.buildmeta.outputs.containerfile }}"
+            --build-arg "STAGE3_BASE=${STAGE3_BASE}"
+            --build-arg "BOOTC_VERSION=${BOOTC_VERSION}"
+            --build-arg "TOOLCHAIN=${TOOLCHAIN}"
+            --build-arg "VARIANT=${VARIANT}"
+            --build-arg "CACHE_KEY=${CACHE_KEY}"
+            --build-arg "CACHE_HIT=${CACHE_HIT}"
+            --tag "${IMAGE_REF}:candidate"
+          )
+          if [[ -n "${{ steps.base.outputs.base_image }}" ]]; then
+            args+=(--build-arg "BASE_IMAGE=${{ steps.base.outputs.base_image }}")
+          fi
+          podman build "${args[@]}" .
+
+      - name: Log in to GHCR
+        if: needs.prepare.outputs.can_write == 'true'
+        uses: docker/login-action@184bdaa0721073962dff0199f1fb9940f07167d1 # v3.5.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Authenticate podman to GHCR
+        if: needs.prepare.outputs.can_write == 'true'
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GHCR_TOKEN" | podman login ghcr.io --username "$GHCR_USER" --password-stdin
+
+      - name: Authenticate ORAS to GHCR
+        if: needs.prepare.outputs.can_write == 'true'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GHCR_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Push candidate and capture digest
+        id: push
+        if: needs.prepare.outputs.can_write == 'true'
+        run: |
+          set -euo pipefail
+          digestfile="${RUNNER_TEMP}/candidate.digest"
+          podman push --digestfile "$digestfile" "${IMAGE_REF}:candidate"
+          digest="$(tr -d '[:space:]' < "$digestfile")"
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::Invalid pushed digest '${digest}'"
+            exit 1
+          fi
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign candidate (keyless + keyed when configured)
+        if: needs.prepare.outputs.can_write == 'true' && steps.push.outputs.digest != ''
+        env:
+          IMAGE_REF: ${{ env.IMAGE_REF }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: bash scripts/sign.sh
+
+      - name: Verify candidate signature
+        if: needs.prepare.outputs.can_write == 'true' && steps.push.outputs.digest != ''
+        run: bash scripts/verify.sh "${IMAGE_REF}@${{ steps.push.outputs.digest }}"
+
+      - name: Promote candidate to testing channels
+        id: testing
+        if: >-
+          needs.prepare.outputs.can_write == 'true'
+          && needs.prepare.outputs.cache_warm != 'true'
+          && github.event_name != 'pull_request'
+        env:
+          AUTHFILE: /home/runner/.docker/config.json
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          if ! command -v skopeo >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq skopeo
+          fi
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || {
+            echo "::error::No digest available for promotion"
+            exit 1
+          }
+          stamp="$(date -u +%Y%m%d)"
+          echo "dated_tag=testing-${stamp}" >> "$GITHUB_OUTPUT"
+          for tag in testing "testing-${stamp}"; do
+            skopeo copy --authfile "$AUTHFILE" \
+              "docker://${IMAGE_REF}@${DIGEST}" "docker://${IMAGE_REF}:${tag}"
+          done
+
+      - name: Sign testing channels
+        if: steps.testing.outputs.dated_tag != ''
+        env:
+          IMAGE_REF: ${{ env.IMAGE_REF }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: bash scripts/sign.sh
+
+      - name: Verify testing channels
+        if: steps.testing.outputs.dated_tag != ''
+        run: |
+          set -euo pipefail
+          bash scripts/verify.sh "${IMAGE_REF}:testing"
+          bash scripts/verify.sh "${IMAGE_REF}:${{ steps.testing.outputs.dated_tag }}"
+
+      - name: Push binpkg cache archive (non-fatal)
+        if: always() && needs.prepare.outputs.can_write == 'true'
+        continue-on-error: true
+        env:
+          CACHE_KEY: ${{ steps.key.outputs.key }}
+        run: bash scripts/cache.sh push "$VARIANT" "$TOOLCHAIN"
