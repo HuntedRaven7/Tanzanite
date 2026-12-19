@@ -161,7 +161,7 @@ jobs:
       VARIANT: ${{ matrix.variant }}
       TOOLCHAIN: ${{ matrix.toolchain }}
       CACHE_WARM: ${{ needs.prepare.outputs.cache_warm }}
-      CACHE_DIR: ${{ runner.temp }}/tanzanite-cache
+      CACHE_DIR: ${{ github.workspace }}/tanzanite-cache
       CACHE_BINPKGS_DIR: ${{ github.workspace }}/build_files/cache
       IMAGE_REF: ghcr.io/huntedraven7/tanzanite/${{ matrix.variant }}-${{ matrix.toolchain }}
       # An empty value explicitly disables keyed verification (cosign.pub is
