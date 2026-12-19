@@ -1,9 +1,11 @@
 # Tanzanite
 
 Modular Gentoo-testing **bootc/systemd** images built on stock GitHub-hosted
-`ubuntu-24.04` runners and published to GHCR. Images are reproducible per
-variant and toolchain, use an OCI binpkg cache instead of recompiling the
-world on every run, and are signed both keylessly and with a published key.
+`ubuntu-24.04` runners and published to GHCR. The three image cells are
+reproducible per variant with a single Clang/LLVM toolchain, use an OCI binpkg
+cache instead of recompiling the world on every run, and are signed both
+keylessly and with a published key. GCC is installed in every image as a
+per-package fallback compiler, not as a separate image cell.
 
 ## Architecture
 
@@ -13,8 +15,9 @@ world on every run, and are signed both keylessly and with a published key.
   push / PR / schedule  ----\
   workflow_dispatch       ---->  .github/workflows/build.yml
   cache.yml (warm)        ----/      |
-                                     +-- prepare: expand 6 cells
-                                     |     (variant x toolchain)
+                                     +-- prepare: expand 3 cells
+                                     |     (base-clang, desktop-clang,
+                                     |      desktop-nvidia-clang)
                                      |
                                      +-- cache-key.sh  -> 64-hex key
                                      |     cache.sh check/pull
@@ -44,9 +47,11 @@ world on every run, and are signed both keylessly and with a published key.
                                            --> sign.sh + verify.sh
 ```
 
-Each of the six cells is a separate runner job:
-`base|desktop|desktop-nvidia` × `clang|gcc`. Fork PRs build but never push,
-sign, or promote. README-only pushes and PRs do not build.
+Each of the three cells is a separate runner job: `base-clang`,
+`desktop-clang` and `desktop-nvidia-clang`. The `TOOLCHAIN` build arg is always
+`clang`; GCC is a fallback inside each image, never a separate image cell.
+Fork PRs build but never push, sign, or promote. README-only pushes and PRs
+do not build.
 
 ## Locked decisions
 
@@ -58,8 +63,9 @@ sign, or promote. README-only pushes and PRs do not build.
 | Profile | `default/linux/amd64/23.0/hardened/selinux/systemd` | Hardened, SELinux, systemd-native |
 | SELinux | Enforcing plus `/.autorelabel` on first boot | Correct labels after image composition |
 | Kernel | `sys-kernel/gentoo-kernel-bin` | Deterministic, signed upstream binaries |
-| Primary toolchain | Clang/LLVM with `USE="lto pgo"`, `-flto=thin`, `lld`, `compiler-rt[profile,orc]` | Whole-program optimization with profile data |
-| Fallback toolchain | GCC, no LTO/PGO | Recovery path when LLVM tooling breaks |
+| Image toolchain | Clang/LLVM only, with `USE="lto pgo"`, `-flto=thin`, `lld`, `compiler-rt[profile,orc]`; `TOOLCHAIN=clang` for all three cells | Whole-program optimization with profile data, one final config per variant |
+| GCC fallback | GCC installed in every image with LTO/PGO disabled by `/etc/portage/env/compiler-gcc` and `/etc/portage/env/nolto.conf`, selected per atom in `/etc/portage/package.env/00-tanzanite` | Recovery path when LLVM tooling breaks without separate GCC images |
+| Bootstrap config | `make.conf.bootstrap` (formerly `make.conf.gcc`) is temporary bootstrap configuration used only until Clang exists; `make.conf` is the final configuration | Keeps one final toolchain while still bootstrapping safely |
 | Variants | `base`; `desktop` (Umbriel at `34c6ef0820ada24ad8127f545ea5168ee01b6edc`, Quickshell `0.3.2`, voxtype `1.3.2` gguf-only with no bundled model); `desktop-nvidia` (open kernel modules) | Small base plus two opt-in desktops |
 | Cache | GHCR OCI binpkg blobs with deterministic keys, plus `actions/cache` distfiles/ccache; daily readiness check and per-build skip | Fast rebuilds without external infrastructure |
 | Signing | Keyless cosign OIDC **and** keyed cosign (`cosign.pub` published); promote only after signing | Both verifiable identity and offline verification |
@@ -69,7 +75,7 @@ sign, or promote. README-only pushes and PRs do not build.
 ## Layout
 
 ```
-.github/workflows/build.yml      reusable six-cell build, cache, sign, promote-to-testing
+.github/workflows/build.yml      reusable three-cell build, cache, sign, promote-to-testing
 .github/workflows/cache.yml      daily readiness check + cache-warm calls
 .github/workflows/promote.yml    dispatch-driven testing -> stable promotion
 .github/renovate.json5           actions/docker digest pins + custom version managers
@@ -78,8 +84,10 @@ build_files/images/              Containerfile.base/desktop/nvidia (declarative
 build_files/scripts/             in-image build steps (stage3-fetch.sh,
                                  00-portage ... 90-cleanup, 50-desktop.sh,
                                  60-nvidia.sh), pkg-list.sh + pkg-list.awk parser
-build_files/config/              versions.env, make.conf.*, 00-functions helper,
-                                 package.use/, package.env/, packages.toml
+build_files/config/              versions.env, make.conf (final) and
+                                 make.conf.bootstrap (temporary bootstrap),
+                                 00-functions helper, package.use/,
+                                 package.env/, packages.toml
 build_files/cache/               extracted binpkg staging for the bind mount (.gitkeep)
 overlay/tanzanite/               local ebuilds (Umbriel, voxtype, Quickshell shell bits)
 scripts/                         CI/host tools: cache-key.sh, cache.sh, cache-ready.sh,
@@ -103,6 +111,13 @@ is copied to `/var/db/repos/tanzanite/`. The build args remain `STAGE3_BASE`,
 `BUILD_HELPER`, `TOOLCHAIN`, `VARIANT`, `CACHE_KEY`, `CACHE_HIT`,
 `BOOTC_VERSION` and `BASE_IMAGE`.
 
+There are no GCC image cells. `make.conf` configures Clang for the final
+image; `make.conf.bootstrap` is only the temporary bootstrap configuration
+used until Clang is available. For atoms that need the recovery path,
+`/etc/portage/env/compiler-gcc` and `/etc/portage/env/nolto.conf` disable
+LTO/PGO, and the atom selection lives in
+`/etc/portage/package.env/00-tanzanite`.
+
 ## Package manifest
 
 `build_files/config/packages.toml` is the single source of truth for the
@@ -114,8 +129,7 @@ atom lists from it rather than declaring packages themselves. Each section holds
 | --- | --- |
 | `[base]` | Explicit packages added after `@world` in `20-world.sh` |
 | `[toolchain.clang]` | Clang/LLVM toolchain packages (LTO/PGO) |
-| `[toolchain.gcc]` | GCC fallback toolchain packages |
-| `[common]` | Toolchain packages always installed (GCC fallback path) |
+| `[common]` | Common packages always installed (GCC remains available as the package.env fallback) |
 | `[selinux.base]` | `selinux-base`, installed with `FEATURES=-selinux` |
 | `[selinux.policy]` | SELinux policy packages, installed with `-selinux -sesandbox` |
 | `[bootc]` | ostree, dracut, kernel, rust, curl, git, make |
@@ -127,6 +141,11 @@ placeholders, which are expanded from `build_files/config/versions.env` at read
 time so the Renovate version rules there remain authoritative. Other pins
 (`UMBRIEL_COMMIT`, `STAGE3_BASE`, `BOOTC_VERSION`) stay in
 `build_files/config/versions.env`.
+
+The GCC fallback is a per-package Portage setting, not a toolchain section:
+the `[common]` atoms include GCC, while
+`/etc/portage/package.env/00-tanzanite` assigns `compiler-gcc` and `nolto.conf`
+to the atoms that must build without LLVM LTO/PGO.
 
 The reader is `build_files/scripts/pkg-list.sh <section> [key]` (key defaults to
 `packages`); it prints one atom per line on stdout. In the image it is invoked
@@ -149,7 +168,6 @@ Prerequisites: `podman` (BuildKit/buildah with `RUN --mount=type=bind`), `just`,
 just build-base          # base-clang
 just build-desktop       # desktop-clang (Umbriel + Quickshell + voxtype)
 just build-nvidia        # desktop-nvidia-clang
-just build-gcc           # all three cells with the GCC fallback
 just cache-status base clang
 just verify IMAGE=ghcr.io/huntedraven7/tanzanite/base-clang:testing
 ```
@@ -179,7 +197,8 @@ COSIGN_PASSWORD= cosign generate-key-pair
 
 ## Cache protocol
 
-- `scripts/cache-key.sh <variant> <toolchain>` prints a **64-hex** key on stdout.
+- `scripts/cache-key.sh <variant> <toolchain>` prints a **64-hex** key on stdout;
+  for the three published cells `<toolchain>` is always `clang`.
 - Blob ref: `ghcr.io/huntedraven7/tanzanite/cache-<variant>-<toolchain>:<key>`,
   plus a `:latest` alias. The blob is a zstd tar of `/var/cache/binpkgs`.
 - `scripts/cache.sh ref|check|pull|push [variant] [toolchain]`:
@@ -196,7 +215,7 @@ COSIGN_PASSWORD= cosign generate-key-pair
 - HTTP-visible inputs are additionally cached by `actions/cache` under
   `~/.cache/distfiles` and `~/.cache/ccache`, keyed by runner OS/arch,
   variant, toolchain and the deterministic cache key.
-- `scripts/cache-ready.sh` probes all six cells and emits `missing_count`,
+- `scripts/cache-ready.sh` probes all three cells and emits `missing_count`,
   `missing`, `missing_list` and `missing_json` to `$GITHUB_OUTPUT` when run in
   a step. `cache.yml` uses `missing_json` as its warm matrix and commits no
   files.
@@ -227,7 +246,7 @@ cosign verify --key cosign.pub \
 Both at once via the repository helper:
 
 ```bash
-just verify IMAGE=ghcr.io/huntedraven7/tanzanite/desktop-gcc:testing
+just verify IMAGE=ghcr.io/huntedraven7/tanzanite/desktop-clang:testing
 ```
 
 ## Channel and tag model
@@ -243,7 +262,7 @@ just verify IMAGE=ghcr.io/huntedraven7/tanzanite/desktop-gcc:testing
 `promote.yml` resolves the `testing` digest with `skopeo inspect` and fails
 closed if that tag is absent; `skopeo copy` then creates the channel tags, and
 both are signed and verified before the workflow succeeds. Cross-variant
-dependency tags (`base-<toolchain>:latest`, `desktop-<toolchain>:latest`) are
+dependency tags (`base-clang:latest`, `desktop-clang:latest`) are
 passed explicitly as `BASE_IMAGE` by CI and local recipes.
 
 ## Renovate behavior

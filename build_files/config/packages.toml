@@ -25,13 +25,8 @@ packages = [
     "llvm-runtimes/compiler-rt-sanitizers",
 ]
 
-# build/scripts/10-toolchain.sh - stack selected by TOOLCHAIN=gcc.
-[toolchain.gcc]
-packages = [
-    "sys-devel/gcc",
-]
-
-# build/scripts/10-toolchain.sh - GCC fallback, installed for both toolchains.
+# build/scripts/10-toolchain.sh - always-installed fallback compiler, not a
+# separate image variant.
 [common]
 packages = [
     "sys-devel/gcc",

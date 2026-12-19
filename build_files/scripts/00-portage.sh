@@ -57,10 +57,9 @@ sync-uri = https://github.com/gentoo/guru.git
 auto-sync = no
 EOF
 
-# Always bootstrap with GCC: the clang make.conf names a compiler that does
-# not exist until 10-toolchain.sh has installed it. That script swaps in the
-# clang configuration once the toolchain is available.
-make_conf=/config/make.conf.gcc
+# Bootstrap with a neutral configuration: clang is installed later by
+# 10-toolchain.sh, which swaps in the clang make.conf once it is available.
+make_conf=/config/make.conf.bootstrap
 if [ ! -f "${make_conf}" ]; then
     die "missing ${make_conf}"
 fi

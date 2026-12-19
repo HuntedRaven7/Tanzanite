@@ -1,6 +1,6 @@
-# Tanzanite fallback toolchain: GCC, no LTO and no PGO.
+# Temporary GCC configuration used only until Clang is installed.
 # Target machine: AMD Ryzen 7 5800X (Zen 3), x86_64.
-# Installed as /etc/portage/make.conf from build_files/config/make.conf.gcc.
+# Installed as /etc/portage/make.conf from build_files/config/make.conf.bootstrap.
 
 CHOST="x86_64-pc-linux-gnu"
 ACCEPT_KEYWORDS="~amd64"

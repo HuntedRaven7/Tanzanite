@@ -59,21 +59,6 @@ build-desktop:
 build-nvidia:
     just build-cell desktop-nvidia clang build_files/images/Containerfile.nvidia
 
-build-base-gcc:
-    just build-cell base gcc build_files/images/Containerfile.base
-
-build-desktop-gcc:
-    just build-cell desktop gcc build_files/images/Containerfile.desktop
-
-build-nvidia-gcc:
-    just build-cell desktop-nvidia gcc build_files/images/Containerfile.nvidia
-
-# All three cells with the GCC fallback (no LTO/PGO).
-build-gcc:
-    just build-cell base gcc build_files/images/Containerfile.base
-    just build-cell desktop gcc build_files/images/Containerfile.desktop
-    just build-cell desktop-nvidia gcc build_files/images/Containerfile.nvidia
-
 cache-status variant="base" toolchain="clang":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -94,7 +79,7 @@ cache-warm:
     export CACHE_DIR="${PWD}/.cache/tanzanite"
     export CACHE_BINPKGS_DIR="${PWD}/build_files/cache"
     mkdir -p "$CACHE_BINPKGS_DIR"
-    for cell in base-clang base-gcc desktop-clang desktop-gcc desktop-nvidia-clang desktop-nvidia-gcc; do
+    for cell in base-clang desktop-clang desktop-nvidia-clang; do
       variant="${cell%-*}"
       toolchain="${cell##*-}"
       case "$variant" in
@@ -143,7 +128,7 @@ check:
     done
     # Validate the package manifest contract: no network, no new dependencies.
     # List every section so a missing key, bad TOML or unset placeholder fails.
-    for section in base toolchain.clang toolchain.gcc common \
+    for section in base toolchain.clang common \
                    selinux.base selinux.policy bootc desktop nvidia; do
       PACKAGES_TOML="build_files/config/packages.toml" \
         VERSIONS_FILE="build_files/config/versions.env" \

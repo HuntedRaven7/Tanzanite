@@ -1,3 +1,0 @@
-# Sample /etc/portage/package.env fragment. Add entries only for packages
-# actually observed to break with Clang ThinLTO.
-sys-apps/less nolto.conf

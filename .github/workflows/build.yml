@@ -43,7 +43,7 @@ on:
         required: true
         default: all
         type: choice
-        options: [all, clang, gcc]
+        options: [all, clang]
       cache_warm:
         description: Warm-only build (no channel promotion)
         required: false
@@ -78,11 +78,11 @@ jobs:
         run: |
           set -euo pipefail
           all_variants=(base desktop desktop-nvidia)
-          all_toolchains=(clang gcc)
+          all_toolchains=(clang)
           v="$IN_VARIANT"
           t="$IN_TOOLCHAIN"
 
-          # Push/PR/schedule have no inputs: build the full six-cell matrix.
+          # Push/PR/schedule have no inputs: build the full three-cell matrix.
           if [[ "$EVENT_NAME" != "workflow_call" && "$EVENT_NAME" != "workflow_dispatch" ]]; then
             v=all
             t=all

@@ -8,7 +8,7 @@ script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cache_sh="${script_dir}/cache.sh"
 
 variants=(base desktop desktop-nvidia)
-toolchains=(clang gcc)
+toolchains=(clang)
 
 missing=()
 
